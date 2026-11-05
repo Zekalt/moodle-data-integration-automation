@@ -1,0 +1,1302 @@
+{
+  "name": "LMS main extract (daily)",
+  "note": "Generic version of a production Power Automate flow. Action names, URLs, connection and object names are replaced; structure, loops, expressions and Moodle web service calls match the original.",
+  "definition": {
+    "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+    "contentVersion": "undefined",
+    "parameters": {
+      "$authentication": {
+        "defaultValue": {},
+        "type": "SecureObject"
+      },
+      "$connections": {
+        "defaultValue": {},
+        "type": "Object"
+      },
+      "LmsBaseUrl": {
+        "defaultValue": "https://lms.example.edu",
+        "type": "String"
+      },
+      "LmsToken": {
+        "type": "SecureString",
+        "metadata": {
+          "description": "Web service token, kept in a secure parameter, never in the flow"
+        }
+      }
+    },
+    "triggers": {
+      "Recurrence": {
+        "recurrence": {
+          "interval": 1,
+          "frequency": "Day",
+          "timeZone": "AUS Eastern Standard Time",
+          "startTime": "10:00"
+        },
+        "type": "Recurrence"
+      }
+    },
+    "actions": {
+      "Get_courses": {
+        "runAfter": {},
+        "type": "Http",
+        "inputs": {
+          "uri": "@{parameters('LmsBaseUrl')}/webservice/rest/server.php",
+          "method": "GET",
+          "headers": {
+            "User-Agent": "LmsAnalytics-ETL/1.0",
+            "Accept": "application/json"
+          },
+          "queries": {
+            "wstoken": "@parameters('LmsToken')",
+            "wsfunction": "core_course_get_courses_by_field",
+            "moodlewsrestformat": "json"
+          }
+        },
+        "runtimeConfiguration": {
+          "contentTransfer": {
+            "transferMode": "Chunked"
+          }
+        }
+      },
+      "Parse_courses": {
+        "runAfter": {
+          "Get_courses": [
+            "Succeeded"
+          ]
+        },
+        "type": "ParseJson",
+        "inputs": {
+          "content": "@body('Get_courses')",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "courses": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "shortname": {
+                      "type": "string"
+                    },
+                    "fullname": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "shortname",
+                    "fullname"
+                  ]
+                }
+              },
+              "warnings": {
+                "type": "array"
+              }
+            }
+          }
+        }
+      },
+      "For_each_course": {
+        "foreach": "@body('Remove_site_home_course')",
+        "actions": {
+          "Get_enrolled_users": {
+            "type": "Http",
+            "inputs": {
+              "uri": "@{parameters('LmsBaseUrl')}/webservice/rest/server.php",
+              "method": "GET",
+              "headers": {
+                "User-Agent": "LmsAnalytics-ETL/1.0",
+                "Accept": "application/json"
+              },
+              "queries": {
+                "wstoken": "@parameters('LmsToken')",
+                "wsfunction": "core_enrol_get_enrolled_users",
+                "moodlewsrestformat": "json",
+                "courseid": "@{items('For_each_course')?['id']}",
+                "options[0][name]": "onlyactive",
+                "options[0][value]": "1"
+              }
+            },
+            "runtimeConfiguration": {
+              "contentTransfer": {
+                "transferMode": "Chunked"
+              }
+            }
+          },
+          "Parse_enrolled_users": {
+            "runAfter": {
+              "Get_enrolled_users": [
+                "Succeeded"
+              ]
+            },
+            "type": "ParseJson",
+            "inputs": {
+              "content": "@body('Get_enrolled_users')",
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "username": {
+                      "type": "string"
+                    },
+                    "fullname": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": "string"
+                    },
+                    "department": {
+                      "type": "string"
+                    },
+                    "firstaccess": {
+                      "type": "integer"
+                    },
+                    "lastaccess": {
+                      "type": "integer"
+                    },
+                    "lastcourseaccess": {
+                      "type": "integer"
+                    },
+                    "city": {
+                      "type": "string"
+                    },
+                    "country": {
+                      "type": "string"
+                    },
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "roleid": {
+                            "type": "integer"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "shortname": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "Get_grade_items": {
+            "runAfter": {
+              "SQL_load_user_roles": [
+                "Succeeded"
+              ]
+            },
+            "type": "Http",
+            "inputs": {
+              "uri": "@{parameters('LmsBaseUrl')}/webservice/rest/server.php",
+              "method": "GET",
+              "headers": {
+                "User-Agent": "LmsAnalytics-ETL/1.0",
+                "Accept": "application/json"
+              },
+              "queries": {
+                "wstoken": "@parameters('LmsToken')",
+                "wsfunction": "gradereport_user_get_grade_items",
+                "moodlewsrestformat": "json",
+                "courseid": "@{items('For_each_course')?['id']}",
+                "userid": "0"
+              }
+            },
+            "runtimeConfiguration": {
+              "contentTransfer": {
+                "transferMode": "Chunked"
+              }
+            }
+          },
+          "Parse_grade_items": {
+            "runAfter": {
+              "Get_grade_items": [
+                "Succeeded"
+              ]
+            },
+            "type": "ParseJson",
+            "inputs": {
+              "content": "@body('Get_grade_items')",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "usergrades": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "courseid": {},
+                        "userid": {},
+                        "userfullname": {},
+                        "gradeitems": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {},
+                              "itemname": {},
+                              "itemtype": {},
+                              "itemmodule": {},
+                              "graderaw": {},
+                              "gradeformatted": {},
+                              "grademin": {},
+                              "grademax": {},
+                              "percentageformatted": {},
+                              "feedback": {}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "warnings": {
+                    "type": "array"
+                  }
+                }
+              }
+            }
+          },
+          "Get_assignments": {
+            "runAfter": {
+              "SQL_load_grade_items": [
+                "Succeeded"
+              ]
+            },
+            "type": "Http",
+            "inputs": {
+              "uri": "@{parameters('LmsBaseUrl')}/webservice/rest/server.php",
+              "method": "GET",
+              "headers": {
+                "User-Agent": "LmsAnalytics-ETL/1.0",
+                "Accept": "application/json"
+              },
+              "queries": {
+                "wstoken": "@parameters('LmsToken')",
+                "wsfunction": "mod_assign_get_assignments",
+                "moodlewsrestformat": "json",
+                "courseids[0]": "@{items('For_each_course')?['id']}",
+                "includenotenrolledcourses": "1"
+              }
+            },
+            "runtimeConfiguration": {
+              "contentTransfer": {
+                "transferMode": "Chunked"
+              }
+            }
+          },
+          "Parse_assignments": {
+            "runAfter": {
+              "Get_assignments": [
+                "Succeeded"
+              ]
+            },
+            "type": "ParseJson",
+            "inputs": {
+              "content": "@body('Get_assignments')",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "courses": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "shortname": {
+                          "type": "string"
+                        },
+                        "fullname": {
+                          "type": "string"
+                        },
+                        "assignments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "integer"
+                              },
+                              "cmid": {
+                                "type": "integer"
+                              },
+                              "course": {
+                                "type": "integer"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "duedate": {
+                                "type": "integer"
+                              },
+                              "allowsubmissionsfromdate": {
+                                "type": "integer"
+                              },
+                              "cutoffdate": {
+                                "type": "integer"
+                              },
+                              "grade": {
+                                "type": "integer"
+                              },
+                              "intro": {
+                                "type": "string"
+                              },
+                              "submissiondrafts": {
+                                "type": "integer"
+                              },
+                              "teamsubmission": {
+                                "type": "integer"
+                              },
+                              "blindmarking": {
+                                "type": "integer"
+                              },
+                              "markingworkflow": {
+                                "type": "integer"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "warnings": {
+                    "type": "array"
+                  }
+                }
+              }
+            }
+          },
+          "For_each_assignment_course": {
+            "foreach": "@body('Parse_assignments')?['courses']",
+            "actions": {
+              "For_each_assignment": {
+                "foreach": "@items('For_each_assignment_course')?['assignments']",
+                "actions": {
+                  "Get_submissions": {
+                    "type": "Http",
+                    "inputs": {
+                      "uri": "@{parameters('LmsBaseUrl')}/webservice/rest/server.php",
+                      "method": "GET",
+                      "headers": {
+                        "User-Agent": "LmsAnalytics-ETL/1.0",
+                        "Accept": "application/json"
+                      },
+                      "queries": {
+                        "wstoken": "@parameters('LmsToken')",
+                        "wsfunction": "mod_assign_get_submissions",
+                        "moodlewsrestformat": "json",
+                        "assignmentids[0]": "@{items('For_each_assignment')?['id']}"
+                      }
+                    },
+                    "runtimeConfiguration": {
+                      "contentTransfer": {
+                        "transferMode": "Chunked"
+                      }
+                    }
+                  },
+                  "Parse_submissions": {
+                    "runAfter": {
+                      "Get_submissions": [
+                        "Succeeded"
+                      ]
+                    },
+                    "type": "ParseJson",
+                    "inputs": {
+                      "content": "@body('Get_submissions')",
+                      "schema": {
+                        "type": "object",
+                        "properties": {
+                          "assignments": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "assignmentid": {
+                                  "type": "integer"
+                                },
+                                "submissions": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "integer"
+                                      },
+                                      "userid": {
+                                        "type": "integer"
+                                      },
+                                      "status": {
+                                        "type": "string"
+                                      },
+                                      "groupid": {
+                                        "type": "integer"
+                                      },
+                                      "attemptnumber": {
+                                        "type": "integer"
+                                      },
+                                      "timecreated": {
+                                        "type": "integer"
+                                      },
+                                      "timemodified": {
+                                        "type": "integer"
+                                      },
+                                      "gradingstatus": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "warnings": {
+                            "type": "array"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "For_each_submission_set": {
+                    "foreach": "@body('Parse_submissions')?['assignments']",
+                    "actions": {
+                      "SQL_load_submissions": {
+                        "type": "OpenApiConnection",
+                        "inputs": {
+                          "parameters": {
+                            "server": "default",
+                            "database": "default",
+                            "procedure": "[etl].[usp_BulkReplace_AssignmentSubmissions]",
+                            "parameters/AssignId": "@items('For_each_assignment')?['id']",
+                            "parameters/AssignName": "@items('For_each_assignment')?['name']",
+                            "parameters/SubmissionsJson": "@string(coalesce(items('For_each_submission_set')?['submissions'], json('[]')))"
+                          },
+                          "host": {
+                            "apiId": "/providers/Microsoft.PowerApps/apis/shared_sql",
+                            "connectionName": "shared_sql",
+                            "operationId": "ExecuteProcedure_V2"
+                          },
+                          "authentication": "@parameters('$authentication')"
+                        }
+                      }
+                    },
+                    "runAfter": {
+                      "Parse_submissions": [
+                        "Succeeded"
+                      ]
+                    },
+                    "type": "Foreach"
+                  }
+                },
+                "runAfter": {
+                  "SQL_load_assignments": [
+                    "Succeeded"
+                  ]
+                },
+                "type": "Foreach"
+              },
+              "SQL_load_assignments": {
+                "type": "OpenApiConnection",
+                "inputs": {
+                  "parameters": {
+                    "server": "default",
+                    "database": "default",
+                    "procedure": "[etl].[usp_BulkReplace_Assignments]",
+                    "parameters/CourseId": "@items('For_each_course')?['id']",
+                    "parameters/CourseShortName": "@items('For_each_course')?['shortname']",
+                    "parameters/CourseFullName": "@items('For_each_course')?['fullname']",
+                    "parameters/AssignmentsJson": "@string(coalesce(items('For_each_assignment_course')?['assignments'], json('[]')))"
+                  },
+                  "host": {
+                    "apiId": "/providers/Microsoft.PowerApps/apis/shared_sql",
+                    "connectionName": "shared_sql",
+                    "operationId": "ExecuteProcedure_V2"
+                  },
+                  "authentication": "@parameters('$authentication')"
+                }
+              },
+              "Build_assignment_id_list": {
+                "runAfter": {
+                  "For_each_assignment": [
+                    "Succeeded"
+                  ]
+                },
+                "type": "Select",
+                "inputs": {
+                  "from": "@coalesce(items('For_each_assignment_course')?['assignments'], json('[]'))",
+                  "select": "@concat('assignmentids[]=', item()?['id'])"
+                }
+              },
+              "Get_assignment_grades": {
+                "runAfter": {
+                  "Build_assignment_id_list": [
+                    "Succeeded"
+                  ]
+                },
+                "type": "Http",
+                "inputs": {
+                  "uri": "@concat(parameters('LmsBaseUrl'), '/webservice/rest/server.php?wstoken=', parameters('LmsToken'), '&wsfunction=mod_assign_get_grades&moodlewsrestformat=json&', join(body('Build_assignment_id_list'), '&'))",
+                  "method": "GET",
+                  "headers": {
+                    "User-Agent": "LmsAnalytics-ETL/1.0",
+                    "Accept": "application/json"
+                  }
+                },
+                "runtimeConfiguration": {
+                  "contentTransfer": {
+                    "transferMode": "Chunked"
+                  }
+                }
+              },
+              "SQL_load_assignment_grades": {
+                "runAfter": {
+                  "Get_assignment_grades": [
+                    "Succeeded"
+                  ]
+                },
+                "type": "OpenApiConnection",
+                "inputs": {
+                  "parameters": {
+                    "server": "default",
+                    "database": "default",
+                    "procedure": "[etl].[usp_BulkReplace_AssignmentGrades]",
+                    "parameters/CourseId": "@items('For_each_course')?['id']",
+                    "parameters/AssignmentsJson": "@if(empty(items('For_each_assignment_course')?['assignments']), '[]', if(empty(body('Get_assignment_grades')?['exception']), string(coalesce(body('Get_assignment_grades')?['assignments'], json('[]'))), string(body('Get_assignment_grades'))))"
+                  },
+                  "host": {
+                    "apiId": "/providers/Microsoft.PowerApps/apis/shared_sql",
+                    "connectionName": "shared_sql",
+                    "operationId": "ExecuteProcedure_V2"
+                  },
+                  "authentication": "@parameters('$authentication')"
+                }
+              }
+            },
+            "runAfter": {
+              "Parse_assignments": [
+                "Succeeded"
+              ]
+            },
+            "type": "Foreach"
+          },
+          "Get_quizzes": {
+            "runAfter": {
+              "For_each_assignment_course": [
+                "Succeeded"
+              ]
+            },
+            "type": "Http",
+            "inputs": {
+              "uri": "@{parameters('LmsBaseUrl')}/webservice/rest/server.php",
+              "method": "GET",
+              "headers": {
+                "User-Agent": "LmsAnalytics-ETL/1.0",
+                "Accept": "application/json"
+              },
+              "queries": {
+                "wstoken": "@parameters('LmsToken')",
+                "wsfunction": "mod_quiz_get_quizzes_by_courses",
+                "moodlewsrestformat": "json",
+                "courseids[0]": "@{items('For_each_course')?['id']}"
+              }
+            },
+            "runtimeConfiguration": {
+              "contentTransfer": {
+                "transferMode": "Chunked"
+              }
+            }
+          },
+          "Parse_quizzes": {
+            "runAfter": {
+              "Get_quizzes": [
+                "Succeeded"
+              ]
+            },
+            "type": "ParseJson",
+            "inputs": {
+              "content": "@body('Get_quizzes')",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "quizzes": {
+                    "type": "array",
+                    "items": {}
+                  },
+                  "warnings": {}
+                }
+              }
+            }
+          },
+          "For_each_quiz": {
+            "foreach": "@body('Parse_quizzes')?['quizzes']",
+            "actions": {
+              "Get_quiz_attempts": {
+                "type": "Http",
+                "inputs": {
+                  "uri": "@{parameters('LmsBaseUrl')}/webservice/rest/server.php",
+                  "method": "GET",
+                  "headers": {
+                    "User-Agent": "LmsAnalytics-ETL/1.0",
+                    "Accept": "application/json"
+                  },
+                  "queries": {
+                    "wstoken": "@parameters('LmsToken')",
+                    "wsfunction": "mod_quiz_get_user_attempts",
+                    "moodlewsrestformat": "json",
+                    "quizid": "@{items('For_each_quiz')?['id']}",
+                    "status": "all"
+                  }
+                },
+                "runtimeConfiguration": {
+                  "contentTransfer": {
+                    "transferMode": "Chunked"
+                  }
+                }
+              },
+              "Parse_quiz_attempts": {
+                "runAfter": {
+                  "Get_quiz_attempts": [
+                    "Succeeded"
+                  ]
+                },
+                "type": "ParseJson",
+                "inputs": {
+                  "content": "@body('Get_quiz_attempts')",
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "attempts": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "integer"
+                            },
+                            "quiz": {
+                              "type": "integer"
+                            },
+                            "userid": {
+                              "type": "integer"
+                            },
+                            "attempt": {
+                              "type": "integer"
+                            },
+                            "state": {
+                              "type": "string"
+                            },
+                            "timestart": {
+                              "type": "integer"
+                            },
+                            "timefinish": {
+                              "type": "integer"
+                            },
+                            "sumgrades": {
+                              "type": "number"
+                            }
+                          }
+                        }
+                      },
+                      "warnings": {
+                        "type": "array"
+                      }
+                    }
+                  }
+                }
+              },
+              "SQL_load_quiz_attempts": {
+                "runAfter": {
+                  "Parse_quiz_attempts": [
+                    "Succeeded"
+                  ]
+                },
+                "type": "OpenApiConnection",
+                "inputs": {
+                  "parameters": {
+                    "server": "default",
+                    "database": "default",
+                    "procedure": "[etl].[usp_BulkReplace_QuizAttempts]",
+                    "parameters/QuizId": "@items('For_each_quiz')?['id']",
+                    "parameters/QuizName": "@items('For_each_quiz')?['name']",
+                    "parameters/AttemptsJson": "@string(coalesce(body('Parse_quiz_attempts')?['attempts'], json('[]')))"
+                  },
+                  "host": {
+                    "apiId": "/providers/Microsoft.PowerApps/apis/shared_sql",
+                    "connectionName": "shared_sql",
+                    "operationId": "ExecuteProcedure_V2"
+                  },
+                  "authentication": "@parameters('$authentication')"
+                }
+              }
+            },
+            "runAfter": {
+              "SQL_load_quizzes": [
+                "Succeeded"
+              ]
+            },
+            "type": "Foreach"
+          },
+          "Get_feedback_forms": {
+            "runAfter": {
+              "For_each_quiz": [
+                "Succeeded"
+              ]
+            },
+            "type": "Http",
+            "inputs": {
+              "uri": "@{parameters('LmsBaseUrl')}/webservice/rest/server.php",
+              "method": "GET",
+              "headers": {
+                "User-Agent": "LmsAnalytics-ETL/1.0",
+                "Accept": "application/json"
+              },
+              "queries": {
+                "wstoken": "@parameters('LmsToken')",
+                "wsfunction": "mod_feedback_get_feedbacks_by_courses",
+                "moodlewsrestformat": "json",
+                "courseids[0]": "@{items('For_each_course')?['id']}"
+              }
+            },
+            "runtimeConfiguration": {
+              "contentTransfer": {
+                "transferMode": "Chunked"
+              }
+            }
+          },
+          "Parse_feedback_forms": {
+            "runAfter": {
+              "Get_feedback_forms": [
+                "Succeeded"
+              ]
+            },
+            "type": "ParseJson",
+            "inputs": {
+              "content": "@body('Get_feedback_forms')",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "feedbacks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "course": {
+                          "type": "integer"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "coursemodule": {
+                          "type": "integer"
+                        },
+                        "anonymous": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  },
+                  "warnings": {
+                    "type": "array"
+                  }
+                }
+              }
+            }
+          },
+          "For_each_feedback_form": {
+            "foreach": "@body('Parse_feedback_forms')?['feedbacks']",
+            "actions": {
+              "Get_feedback_responses": {
+                "type": "Http",
+                "inputs": {
+                  "uri": "@{parameters('LmsBaseUrl')}/webservice/rest/server.php",
+                  "method": "GET",
+                  "headers": {
+                    "User-Agent": "LmsAnalytics-ETL/1.0",
+                    "Accept": "application/json"
+                  },
+                  "queries": {
+                    "wstoken": "@parameters('LmsToken')",
+                    "wsfunction": "mod_feedback_get_responses_analysis",
+                    "moodlewsrestformat": "json",
+                    "feedbackid": "@{items('For_each_feedback_form')?['id']}"
+                  }
+                },
+                "runtimeConfiguration": {
+                  "contentTransfer": {
+                    "transferMode": "Chunked"
+                  }
+                }
+              },
+              "Parse_feedback_responses": {
+                "runAfter": {
+                  "Get_feedback_responses": [
+                    "Succeeded"
+                  ]
+                },
+                "type": "ParseJson",
+                "inputs": {
+                  "content": "@body('Get_feedback_responses')",
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "attempts": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "integer"
+                            },
+                            "courseid": {
+                              "type": "integer"
+                            },
+                            "number": {
+                              "type": "integer"
+                            },
+                            "responses": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "integer"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "printval": {
+                                    "type": "string"
+                                  },
+                                  "rawval": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "anonattempts": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "integer"
+                            },
+                            "courseid": {
+                              "type": "integer"
+                            },
+                            "number": {
+                              "type": "integer"
+                            },
+                            "responses": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "integer"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "printval": {
+                                    "type": "string"
+                                  },
+                                  "rawval": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "warnings": {
+                        "type": "array"
+                      }
+                    }
+                  }
+                }
+              },
+              "SQL_load_feedback_responses": {
+                "runAfter": {
+                  "Parse_feedback_responses": [
+                    "Succeeded"
+                  ]
+                },
+                "type": "OpenApiConnection",
+                "inputs": {
+                  "parameters": {
+                    "server": "default",
+                    "database": "default",
+                    "procedure": "[etl].[usp_BulkReplace_FeedbackResponses]",
+                    "parameters/FeedbackId": "@items('For_each_feedback_form')?['id']",
+                    "parameters/AttemptsJson": "@string(union(coalesce(body('Parse_feedback_responses')?['attempts'], json('[]')), coalesce(body('Parse_feedback_responses')?['anonattempts'], json('[]'))))"
+                  },
+                  "host": {
+                    "apiId": "/providers/Microsoft.PowerApps/apis/shared_sql",
+                    "connectionName": "shared_sql",
+                    "operationId": "ExecuteProcedure_V2"
+                  },
+                  "authentication": "@parameters('$authentication')"
+                }
+              }
+            },
+            "runAfter": {
+              "SQL_load_feedback_forms": [
+                "Succeeded"
+              ]
+            },
+            "type": "Foreach"
+          },
+          "Get_course_contents": {
+            "runAfter": {
+              "For_each_feedback_form": [
+                "Succeeded"
+              ]
+            },
+            "type": "Http",
+            "inputs": {
+              "uri": "@{parameters('LmsBaseUrl')}/webservice/rest/server.php",
+              "method": "GET",
+              "headers": {
+                "User-Agent": "LmsAnalytics-ETL/1.0",
+                "Accept": "application/json"
+              },
+              "queries": {
+                "wstoken": "@parameters('LmsToken')",
+                "wsfunction": "core_course_get_contents",
+                "moodlewsrestformat": "json",
+                "courseid": "@{items('For_each_course')?['id']}"
+              }
+            },
+            "runtimeConfiguration": {
+              "contentTransfer": {
+                "transferMode": "Chunked"
+              }
+            }
+          },
+          "Parse_course_contents": {
+            "runAfter": {
+              "Get_course_contents": [
+                "Succeeded"
+              ]
+            },
+            "type": "ParseJson",
+            "inputs": {
+              "content": "@body('Get_course_contents')",
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "visible": {
+                      "type": "integer"
+                    },
+                    "summary": {
+                      "type": "string"
+                    },
+                    "summaryformat": {
+                      "type": "integer"
+                    },
+                    "section": {
+                      "type": "integer"
+                    },
+                    "hiddenbynumsections": {
+                      "type": "integer"
+                    },
+                    "uservisible": {
+                      "type": "boolean"
+                    },
+                    "modules": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer"
+                          },
+                          "url": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "instance": {
+                            "type": "integer"
+                          },
+                          "contextid": {
+                            "type": "integer"
+                          },
+                          "visible": {
+                            "type": "integer"
+                          },
+                          "uservisible": {
+                            "type": "boolean"
+                          },
+                          "visibleoncoursepage": {
+                            "type": "integer"
+                          },
+                          "modicon": {
+                            "type": "string"
+                          },
+                          "modname": {
+                            "type": "string"
+                          },
+                          "modplural": {
+                            "type": "string"
+                          },
+                          "indent": {
+                            "type": "integer"
+                          },
+                          "onclick": {
+                            "type": "string"
+                          },
+                          "afterlink": {},
+                          "customdata": {
+                            "type": "string"
+                          },
+                          "noviewlink": {
+                            "type": "boolean"
+                          },
+                          "completion": {
+                            "type": "integer"
+                          },
+                          "downloadcontent": {
+                            "type": "integer"
+                          },
+                          "dates": {
+                            "type": "array"
+                          },
+                          "contents": {
+                            "type": "array"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "SQL_load_enrolments": {
+            "runAfter": {
+              "Parse_enrolled_users": [
+                "Succeeded"
+              ]
+            },
+            "type": "OpenApiConnection",
+            "inputs": {
+              "parameters": {
+                "server": "default",
+                "database": "default",
+                "procedure": "[etl].[usp_BulkReplace_Enrolments]",
+                "parameters/CourseId": "@items('For_each_course')?['id']",
+                "parameters/UsersJson": "@string(body('Parse_enrolled_users'))"
+              },
+              "host": {
+                "apiId": "/providers/Microsoft.PowerApps/apis/shared_sql",
+                "connectionName": "shared_sql",
+                "operationId": "ExecuteProcedure_V2"
+              },
+              "authentication": "@parameters('$authentication')"
+            }
+          },
+          "SQL_load_user_roles": {
+            "runAfter": {
+              "SQL_load_enrolments": [
+                "Succeeded"
+              ]
+            },
+            "type": "OpenApiConnection",
+            "inputs": {
+              "parameters": {
+                "server": "default",
+                "database": "default",
+                "procedure": "[etl].[usp_BulkReplace_UserRoles]",
+                "parameters/CourseId": "@items('For_each_course')?['id']",
+                "parameters/UsersJson": "@string(body('Parse_enrolled_users'))"
+              },
+              "host": {
+                "apiId": "/providers/Microsoft.PowerApps/apis/shared_sql",
+                "connectionName": "shared_sql",
+                "operationId": "ExecuteProcedure_V2"
+              },
+              "authentication": "@parameters('$authentication')"
+            }
+          },
+          "SQL_load_grade_items": {
+            "runAfter": {
+              "Parse_grade_items": [
+                "Succeeded"
+              ]
+            },
+            "type": "OpenApiConnection",
+            "inputs": {
+              "parameters": {
+                "server": "default",
+                "database": "default",
+                "procedure": "[etl].[usp_BulkReplace_GradeItems]",
+                "parameters/CourseId": "@items('For_each_course')?['id']",
+                "parameters/CourseShortName": "@items('For_each_course')?['shortname']",
+                "parameters/CourseFullName": "@items('For_each_course')?['fullname']",
+                "parameters/UserGradesJson": "@if(empty(body('Parse_grade_items')?['exception']), string(coalesce(body('Parse_grade_items')?['usergrades'], json('[]'))), string(body('Parse_grade_items')))"
+              },
+              "host": {
+                "apiId": "/providers/Microsoft.PowerApps/apis/shared_sql",
+                "connectionName": "shared_sql",
+                "operationId": "ExecuteProcedure_V2"
+              },
+              "authentication": "@parameters('$authentication')"
+            }
+          },
+          "SQL_load_quizzes": {
+            "runAfter": {
+              "Parse_quizzes": [
+                "Succeeded"
+              ]
+            },
+            "type": "OpenApiConnection",
+            "inputs": {
+              "parameters": {
+                "server": "default",
+                "database": "default",
+                "procedure": "[etl].[usp_BulkReplace_Quizzes]",
+                "parameters/CourseId": "@items('For_each_course')?['id']",
+                "parameters/CourseShortName": "@items('For_each_course')?['shortname']",
+                "parameters/CourseFullName": "@items('For_each_course')?['fullname']",
+                "parameters/QuizzesJson": "@string(coalesce(body('Parse_quizzes')?['quizzes'], json('[]')))"
+              },
+              "host": {
+                "apiId": "/providers/Microsoft.PowerApps/apis/shared_sql",
+                "connectionName": "shared_sql",
+                "operationId": "ExecuteProcedure_V2"
+              },
+              "authentication": "@parameters('$authentication')"
+            }
+          },
+          "SQL_load_feedback_forms": {
+            "runAfter": {
+              "Parse_feedback_forms": [
+                "Succeeded"
+              ]
+            },
+            "type": "OpenApiConnection",
+            "inputs": {
+              "parameters": {
+                "server": "default",
+                "database": "default",
+                "procedure": "[etl].[usp_BulkReplace_Feedbacks]",
+                "parameters/CourseId": "@items('For_each_course')?['id']",
+                "parameters/FeedbacksJson": "@string(coalesce(body('Parse_feedback_forms')?['feedbacks'], json('[]')))"
+              },
+              "host": {
+                "apiId": "/providers/Microsoft.PowerApps/apis/shared_sql",
+                "connectionName": "shared_sql",
+                "operationId": "ExecuteProcedure_V2"
+              },
+              "authentication": "@parameters('$authentication')"
+            }
+          },
+          "SQL_load_course_modules": {
+            "runAfter": {
+              "Parse_course_contents": [
+                "Succeeded"
+              ]
+            },
+            "type": "OpenApiConnection",
+            "inputs": {
+              "parameters": {
+                "server": "default",
+                "database": "default",
+                "procedure": "[etl].[usp_BulkReplace_CourseModules]",
+                "parameters/CourseId": "@items('For_each_course')?['id']",
+                "parameters/SectionsJson": "@string(body('Parse_course_contents'))"
+              },
+              "host": {
+                "apiId": "/providers/Microsoft.PowerApps/apis/shared_sql",
+                "connectionName": "shared_sql",
+                "operationId": "ExecuteProcedure_V2"
+              },
+              "authentication": "@parameters('$authentication')"
+            }
+          }
+        },
+        "runAfter": {
+          "SQL_upsert_courses": [
+            "Succeeded"
+          ]
+        },
+        "type": "Foreach",
+        "runtimeConfiguration": {
+          "concurrency": {
+            "repetitions": 5
+          }
+        }
+      },
+      "Remove_site_home_course": {
+        "runAfter": {
+          "Parse_courses": [
+            "Succeeded"
+          ]
+        },
+        "type": "Query",
+        "inputs": {
+          "from": "@body('Parse_courses')?['courses']",
+          "where": "@not(equals(item()?['id'], 1))"
+        }
+      },
+      "SQL_upsert_courses": {
+        "runAfter": {
+          "Remove_site_home_course": [
+            "Succeeded"
+          ]
+        },
+        "type": "OpenApiConnection",
+        "inputs": {
+          "parameters": {
+            "server": "default",
+            "database": "default",
+            "procedure": "[etl].[usp_BulkUpsert_Courses]",
+            "parameters/CoursesJson": "@string(body('Remove_site_home_course'))"
+          },
+          "host": {
+            "apiId": "/providers/Microsoft.PowerApps/apis/shared_sql",
+            "connectionName": "shared_sql",
+            "operationId": "ExecuteProcedure_V2"
+          },
+          "authentication": "@parameters('$authentication')"
+        }
+      }
+    }
+  },
+  "connectionReferences": {
+    "shared_sql": {
+      "connectionName": "[SQL_CONNECTION]",
+      "id": "/providers/Microsoft.PowerApps/apis/shared_sql"
+    }
+  }
+}

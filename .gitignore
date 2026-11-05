@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Local outputs and secrets: never commit
+*.db
+*.sqlite
+.env
+*.env
+
+# Employer artefacts that must never be committed
+*.pbix
+*.zip
+*.msapp
+*.xlsx
+*.csv
+!sample-data/*.csv
+
+# Raw Power Automate exports: never commit
+Microsoft.Flow/
+manifest.json
+apisMap.json
+connectionsMap.json
