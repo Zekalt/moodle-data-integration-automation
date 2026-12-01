@@ -1,4 +1,4 @@
-# LMS data pipeline: Moodle to SQL Server to Power BI
+﻿# LMS data pipeline: Moodle to SQL Server to Power BI
 
 A scheduled pipeline that pulls data from the Moodle API with Power Automate, loads it into SQL Server through stored procedures, and lets Power BI read from SQL instead of calling the API itself.
 
@@ -50,16 +50,15 @@ flowchart LR
     SQL --> PBI[Power BI]
 ```
 
-### The real flow
+### Flow walk-through
 
-This is the main flow as I built it in Power Automate, in three parts. It holds no data, only the steps.
+I rebuilt the anonymised flow as a set of readable designer-style views. The expanded diagrams follow the published flow definition, and the run history is synthetic.
 
-![Moodle to SQL Server flow in Power Automate](screenshots/moodle_to_sql_flow.png)
+![Daily Moodle extract flow overview](screenshots/flow_01_overview.png)
 
-Reading it from the top:
-- Get the course list, drop course 1 (Moodle's site front page, not a real course) and upsert all courses in one stored procedure call.
-- Loop over the courses, five at a time. Inside the loop every Moodle function follows the same three steps: an HTTP call, Parse JSON, and one stored procedure call that replaces that course's rows.
-- Assignments, quizzes and feedback surveys need a second loop, because their details come per assignment, per quiz or per survey. Submissions go four loops deep: course, assignment course, assignment, submission set.
+| ![Course data extraction](screenshots/flow_02_extract.png)<br>I fetch course rosters, grades, and course structure. | ![Nested data and SQL loads](screenshots/flow_03_load.png)<br>I load assignments, quiz attempts, and feedback responses. |
+|---|---|
+| ![Demo run history](screenshots/flow_04_run_history.png)<br>Demo with generated dates, durations, and row counts. |
 
 ### The flow code
 
@@ -124,3 +123,4 @@ The fifteen tests cover the things that went wrong or nearly went wrong in the r
 - Apply the bad-response guard to every procedure, not just the grade loads
 - Give the SQL login execute and read rights only
 - Switch the largest tables to incremental loads if volumes keep growing
+
