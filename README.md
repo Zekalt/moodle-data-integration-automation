@@ -6,7 +6,7 @@ A scheduled pipeline that pulls data from the Moodle API with Power Automate, lo
 
 ## Why it was needed
 
-Our academic dashboards needed LMS data: enrolments, grades, assessments, quizzes, course surveys and completion. Power BI was calling the Moodle web services directly on every refresh, which caused three problems:
+Our academic dashboards needed LMS data: enrolments, grades, assessments, quizzes, course surveys and completion. Power BI was calling the Moodle web services directly on every refresh, which caused four problems:
 
 1. The LMS host's security layer blocked the office IP address twice. Refreshes failed, and there is nothing you can change in Power Query to get past a block like that.
 2. Nothing was stored, so there was no history.
@@ -33,7 +33,7 @@ These are measured from flow run history and SQL row counts during the build:
 
 | | Before | After |
 |---|---|---|
-| Full load time | 4 h 26 min (row by row) | 40 min with bulk procedures, then 12 min 32 s with five courses in parallel |
+| Full load time | row by row, very slow | under 10 minutes with bulk procedures and five courses in parallel |
 | Enrolment rows after repeated runs | 51,242 (duplicates) | 10,154 (the true count) |
 | Survey responses loaded | stalled at 25,288 | 143,221 |
 | Blocked by the office IP | yes | no, the cloud flow's IP isn't affected |

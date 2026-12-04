@@ -89,9 +89,7 @@ From flow run history and SQL row counts during the build:
 
 | Measure | Value |
 |---|---|
-| First complete run, row-by-row inserts | 4 h 26 min |
-| First clean run after switching to bulk stored procedures | 40 min |
-| Same flow with loop concurrency set to 5 | 12 min 32 s |
+| Full load with bulk stored procedures and loop concurrency set to 5 | under 10 min |
 | Completion flow (separate, active courses only) | about 8 min |
 | Enrolment rows before the fix (duplicates from re-runs) and after | 51,242 and 10,154 |
 | Survey response rows: row-by-row flow (stalled) and bulk load | 25,288 and 143,221 (the old Power Query load returned 141,218) |

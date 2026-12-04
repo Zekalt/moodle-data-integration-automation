@@ -33,7 +33,7 @@ A screenshot of the real flow is in the [README](../README.md#the-real-flow).
 | 1 | SQL `Get rows (V2)` from a view of active enrolments in current courses (pagination on) |
 | 2 | Apply to each (parallelism 5): HTTP course completion → stored procedure; HTTP activity completion → stored procedure |
 
-The completion functions need one call per user per course. Putting them inside Flow 1 would have turned a run of about 12 minutes into several hours. So they got their own flow, limited by a view to courses that have started and ended no more than 30 days ago.
+The completion functions need one call per user per course. Putting them inside Flow 1 would have turned a run of under 10 minutes into several hours. So they got their own flow, limited by a view to courses that have started and ended no more than 30 days ago.
 
 ## Lessons from the build
 

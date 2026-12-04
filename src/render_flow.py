@@ -109,7 +109,7 @@ def run_history():
     base=date(2026,11,17)
     for i in range(14):
         day=base+timedelta(days=i)
-        status='<span class="pill ok">Succeeded</span>'; duration=f"{11+i%4}m {18+(i*13)%40:02d}s"; loaded=f"{7+i%3} tables · {9840+i*37:,} rows"
+        status='<span class="pill ok">Succeeded</span>'; duration=f"{7+i%3}m {18+(i*13)%40:02d}s"; loaded=f"{7+i%3} tables · {9840+i*37:,} rows"
         rows.append(f"<tr><td>{day:%d %b %Y}</td><td>{status}</td><td>{duration}</td><td>{loaded}</td></tr>")
     content='<table class="history"><thead><tr><th>Run date</th><th>Result</th><th>Duration</th><th>Rows loaded</th></tr></thead><tbody>'+''.join(rows)+'</tbody></table><p class="foot">Demo view with generated dates, durations, and row counts. No production run data is shown.</p>'
     render("flow_04_run_history.png","Run history","A demo view of two weeks of daily runs with generated data.",content)
